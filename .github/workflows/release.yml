@@ -5,12 +5,10 @@ on:
     branches:
       - main
 
+# Read-only by default. Only the release job below writes, and it declares
+# exactly what it needs.
 permissions:
-  contents: write
-  packages: write
-  issues: write
-  pull-requests: write
-  id-token: write # Required for npm provenance
+  contents: read
 
 jobs:
   test:
@@ -18,6 +16,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Setup PNPM
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
@@ -40,6 +40,8 @@ jobs:
         run: pnpm run test
 
   release:
+    # Never publish what the test job has not passed.
+    needs: test
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -52,7 +54,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-          token: ${{ secrets.GITHUB_TOKEN }}
+          # semantic-release pushes the release commit and tag with the
+          # GITHUB_TOKEN it is given in its own env below, so nothing needs the
+          # token in .git/config.
+          persist-credentials: false
 
       - name: Setup PNPM
         uses: pnpm/action-setup@0ebf47130e4866e96fce0953f49152a61190b271 # v6.0.9
@@ -66,8 +71,19 @@ jobs:
           registry-url: "https://registry.npmjs.org"
           cache: "pnpm"
 
-      - name: Upgrade npm for OIDC support
-        run: npm install -g npm@latest
+      # Exact version, not `npm@latest`: this is the client that performs the
+      # OIDC publish, and `latest` fetched whatever was newest that minute with
+      # no cooldown and no review. Bump deliberately.
+      - name: Install the npm client that performs the OIDC publish (exact version)
+        env:
+          NPM_CLI_VERSION: "11.21.1"
+        # Pinned to an exact version and checked right after the install.
+        run: | # zizmor: ignore[adhoc-packages]
+          set -euo pipefail
+          npm install -g "npm@${NPM_CLI_VERSION}"
+          installed="$(npm --version)"
+          echo "npm version: ${installed}"
+          [ "$installed" = "$NPM_CLI_VERSION" ] || { echo "::error::expected npm ${NPM_CLI_VERSION}, got ${installed}"; exit 1; }
 
       - name: Install dependencies
         run: pnpm install

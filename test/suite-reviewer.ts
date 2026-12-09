@@ -124,6 +124,24 @@ await test("run without a config points at init and exits non-zero", async () =>
   });
 });
 
+await test("run with a malformed MCP.json fails instead of running without tools", async () => {
+  await withTempDir("run-badmcp", async (dir) => {
+    await writeFile(
+      path.join(dir, "config.json"),
+      JSON.stringify({ provider: "anthropic", model: "claude-sonnet-5-5" }),
+      "utf8",
+    );
+    await writeFile(path.join(dir, "MCP.json"), "{ not json", "utf8");
+    const r = await runReviewer(["run", "pr=1"], dir);
+    assertExit(r, 1, "yama run with a malformed MCP.json");
+    assertIncludes(
+      `${r.stdout}\n${r.stderr}`,
+      "Cannot read MCP.json",
+      "malformed MCP.json is named",
+    );
+  });
+});
+
 section("learn guards");
 
 await test("learn without pr= prints usage and exits non-zero", async () => {

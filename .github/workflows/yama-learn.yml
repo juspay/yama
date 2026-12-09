@@ -17,9 +17,13 @@ on:
   # closed` or a plain `push` would both re-open that race — learn spends
   # minutes on the retrospective and refuses to force-push into a branch that
   # moved underneath it.
-  workflow_run:
+  # Safe: "Release and Publish" runs only on pushes to main, never on pull
+  # request code, so this event cannot carry an untrusted run. The job checks
+  # out the default branch, not the triggering run's head.
+  workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: ["Release and Publish"]
     types: [completed]
+    branches: [main]
 
   # Recovery lever: a learn that failed for an environmental reason can be
   # re-run for the same pull request. The merged-and-human guard is re-checked
@@ -76,6 +80,9 @@ jobs:
             echo "run=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # A dispatch input is free text: only a number may reach an API path
+          # or $GITHUB_OUTPUT (a newline would forge extra step outputs).
+          [[ "$PR" =~ ^[0-9]+$ ]] || { echo "::error::pr must be a pull request number"; exit 1; }
           # The guard the closed trigger used to carry, re-checked from the
           # platform's own record so every trigger path is held to it.
           merged=$(gh api "repos/${REPOSITORY}/pulls/${PR}" --jq '.merged')
@@ -93,12 +100,10 @@ jobs:
           # Named, not detached: learn refuses to commit on a detached HEAD,
           # and a pull_request checkout is detached by default.
           ref: ${{ github.event.repository.default_branch }}
-          # The WORKFLOW token is the push credential: this job declares
-          # `contents: write`, and the learn commit's [skip ci] plus CI's
-          # paths-ignore break the loop. YAMA_GITHUB_TOKEN is the API/MCP read
-          # credential only — it has no push access to this repository, and the
-          # first production learn died pushing with it (403).
-          token: ${{ secrets.GITHUB_TOKEN }}
+          # No credential in .git/config while the agent and its dependency
+          # tree run; the push step below supplies the workflow token for that
+          # one command only.
+          persist-credentials: false
 
       - name: Setup PNPM
         if: steps.target.outputs.run == 'true'
@@ -130,23 +135,54 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
 
       - name: Learn
+        id: learn
         if: steps.target.outputs.run == 'true'
         # One agent turn reads the merged pull request through the github MCP
         # server (config.learnPrompt) and distills its learnings into
         # memory/hippocampus.sqlite; then learn.mjs checkpoints the WAL, stages
         # exactly that file, reads the staged set back out of git, and commits
-        # and pushes with [skip ci] — never a force push. A refused or failed
-        # write exits non-zero, so a silent no-op cannot pass for a successful
-        # learn.
+        # with [skip ci]. It does not push (.yama/config.json `learn.push` is
+        # false): the step below does, with the token scoped to that command.
+        # A refused or failed write exits non-zero, so a silent no-op cannot
+        # pass for a successful learn.
         env:
           YAMA_GITHUB_TOKEN: ${{ secrets.YAMA_GITHUB_TOKEN }}
-          LITELLM_API_KEY: ${{ secrets.LITELLM_API_KEY }}
-          LITELLM_BASE_URL: ${{ secrets.LITELLM_BASE_URL }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           PR_NUMBER: ${{ steps.target.outputs.pr }}
         working-directory: .yama
         run: |
+          echo "before=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           node ../src/index.mjs learn "pr=$PR_NUMBER" 2>&1 | tee learn-run.log
           exit "${PIPESTATUS[0]}"
+
+      - name: Push the memory commit
+        if: steps.target.outputs.run == 'true'
+        # The WORKFLOW token is the push credential: this job declares
+        # `contents: write`, and the learn commit's [skip ci] plus CI's
+        # paths-ignore break the loop. YAMA_GITHUB_TOKEN is the API/MCP read
+        # credential only — it has no push access to this repository.
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BEFORE: ${{ steps.learn.outputs.before }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          after="$(git rev-parse HEAD)"
+          if [ "$after" = "$BEFORE" ]; then
+            echo "::notice::learn committed nothing (memory unchanged); nothing to push."
+            exit 0
+          fi
+          # Exactly one commit, touching exactly the memory database. Anything
+          # else means something wrote outside its lane and must not be pushed.
+          count="$(git rev-list --count "${BEFORE}..${after}")"
+          [ "$count" = "1" ] || { echo "::error::learn produced ${count} commits; expected exactly 1"; exit 1; }
+          changed="$(git diff --name-only "${BEFORE}" "${after}")"
+          [ "$changed" = ".yama/memory/hippocampus.sqlite" ] || {
+            echo "::error::learn changed files other than the memory database:"; echo "$changed"; exit 1; }
+          # Never a force push: a branch that moved underneath is a failed push.
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            push origin "HEAD:refs/heads/${BRANCH}"
 
       - name: Archive the run log
         # A run that failed still logged what it did, and that is what you read.

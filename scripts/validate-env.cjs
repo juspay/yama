@@ -18,11 +18,7 @@ const path = require("path");
 
 // Credentials a real run needs a value for. The model provider is read by the
 // engine; the forge token is interpolated into MCP.json as ${VAR}.
-const REQUIRED_ENV_VARS = [
-  "LITELLM_API_KEY",
-  "LITELLM_BASE_URL",
-  "YAMA_GITHUB_TOKEN",
-];
+const REQUIRED_ENV_VARS = ["ANTHROPIC_API_KEY", "YAMA_GITHUB_TOKEN"];
 
 // Optional but recommended environment variables
 const OPTIONAL_ENV_VARS = [

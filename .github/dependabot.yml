@@ -11,6 +11,11 @@ updates:
       day: "monday"
       time: "09:00"
     open-pull-requests-limit: 5
+    # Never propose a release younger than a week: most malicious publishes are
+    # caught and unpublished inside that window (pnpm-workspace.yaml holds the
+    # same line at 3 days for installs).
+    cooldown:
+      default-days: 7
     assignees:
       - "yama-dev-team"
     reviewers:
@@ -53,6 +58,11 @@ updates:
       day: "monday"
       time: "09:30"
     open-pull-requests-limit: 3
+    # Never propose a release younger than a week: most malicious publishes are
+    # caught and unpublished inside that window (pnpm-workspace.yaml holds the
+    # same line at 3 days for installs).
+    cooldown:
+      default-days: 7
     assignees:
       - "yama-dev-team"
     reviewers:
