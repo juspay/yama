@@ -26,6 +26,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Validate Single Commit Policy
         id: validate
@@ -263,13 +264,15 @@ jobs:
 
       - name: Generate Policy Summary
         if: always()
+        # Step outputs reach the shell through env, never template interpolation.
+        env:
+          STATUS: ${{ steps.validate.outputs.status }}
         run: |
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
           echo "🔒 YAMA SINGLE COMMIT POLICY ENFORCEMENT SUMMARY"
           echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-          STATUS="${{ steps.validate.outputs.status }}"
-          case $STATUS in
+          case "$STATUS" in
             "compliant")
               echo "✅ STATUS: POLICY COMPLIANT"
               echo "✅ Single commit requirement satisfied"

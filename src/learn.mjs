@@ -137,11 +137,13 @@ export async function runLearn({ cwd, memoryDbPath, pr, learn = {} }) {
   const pushTarget = learn.branch ?? branch.stdout;
 
   if (push) {
-    const url = git(root, ["remote", "get-url", remote]);
+    // The PUSH urls: a remote's pushurl overrides its fetch url for `git push`,
+    // so checking only the fetch url let a credentialed pushurl through.
+    const url = git(root, ["remote", "get-url", "--push", "--all", remote]);
     if (url.code !== 0) {
       return refuse(`remote \`${remote}\` is not configured: ${url.stderr}`);
     }
-    if (CREDENTIALED_URL.test(url.stdout)) {
+    if (url.stdout.split("\n").some((u) => CREDENTIALED_URL.test(u.trim()))) {
       return refuse(
         `the \`${remote}\` remote URL embeds a credential — pushing through it would put the secret in argv and logs. Use a credential helper or an ambient token instead.`,
       );

@@ -64,7 +64,10 @@ async function loadJson(file, fallback) {
   try {
     return JSON.parse(await readFile(path.join(CWD, file), "utf8"));
   } catch (error) {
-    if (fallback !== undefined) {
+    // Only an ABSENT optional file falls back. A present one that does not
+    // parse is a broken config: falling back silently ran reviews with no
+    // MCP tools at all.
+    if (fallback !== undefined && error.code === "ENOENT") {
       return fallback;
     }
     console.error(
@@ -362,6 +365,24 @@ console.log("─".repeat(60));
 
 let lastTurnAt = 0;
 
+/**
+ * Why a resolved generate() result is not a finished answer, or null when it
+ * is. NeuroLink reports the loop's end in `stopReason` ("completed" is the only
+ * clean one) and maps a model refusal to finishReason "content-filter".
+ */
+function turnIncompleteReason(result) {
+  if (result.stopReason && result.stopReason !== "completed") {
+    return `stopped on ${result.stopReason}`;
+  }
+  if (result.finishReason === "content-filter") {
+    return "the model declined the request (refusal)";
+  }
+  if (typeof result.content !== "string" || !result.content.trim()) {
+    return "no final answer was produced";
+  }
+  return null;
+}
+
 async function runTurn(text, overrides = {}) {
   const startedAt = Date.now();
   // Fresh cursor per turn: each generate() walks the chain from pair 1.
@@ -433,6 +454,14 @@ async function runTurn(text, overrides = {}) {
       .filter(Boolean)
       .join(" · ");
     console.log(`  (${meta})`);
+    // A turn that returned without finishing is a FAILED turn: the step cap,
+    // a stall or a model refusal still resolve generate(), and reading them as
+    // success let an aborted review post a verdict it never earned.
+    const incomplete = turnIncompleteReason(result);
+    if (incomplete) {
+      console.error(`✗ turn did not complete: ${incomplete}`);
+      return false;
+    }
     return true;
   } catch (error) {
     console.error(`✗ ${error.message}`);
@@ -463,8 +492,10 @@ async function settle() {
   }
   try {
     await nl.dispose();
-  } catch {
-    // best-effort cleanup
+  } catch (error) {
+    console.warn(
+      `⚠ neurolink: dispose failed during shutdown — ${error.message}`,
+    );
   }
 }
 
