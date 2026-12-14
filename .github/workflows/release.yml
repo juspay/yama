@@ -88,6 +88,17 @@ jobs:
       - name: Install dependencies
         run: pnpm install
 
+      # semantic-release@24 loads its OWN @semantic-release/npm (^12), which has
+      # no OIDC trusted publishing and fails with EINVALIDNPMTOKEN. The
+      # `@semantic-release/npm` entry in pnpm.overrides lifts it to 13.x.
+      - name: Check semantic-release loads an OIDC-capable npm plugin
+        run: |
+          set -euo pipefail
+          sr_dir="$(dirname "$(realpath node_modules/semantic-release/package.json)")"
+          v="$(node -p "require(process.argv[1]).version" "${sr_dir}/../@semantic-release/npm/package.json")"
+          echo "semantic-release loads @semantic-release/npm ${v}"
+          [ "${v%%.*}" -ge 13 ] || { echo "::error::semantic-release resolves @semantic-release/npm ${v}; OIDC publishing needs >=13 (pnpm.overrides)"; exit 1; }
+
       - name: Release with semantic-release
         run: npx semantic-release
         env:

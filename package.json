@@ -102,6 +102,7 @@
   "pnpm": {
     "onlyBuiltDependencies": [],
     "overrides": {
+      "@semantic-release/npm": "^13.1.5",
       "@huggingface/transformers>sharp": "^0.35.5",
       "onnxruntime-node>adm-zip": "^0.6.1",
       "pptxgenjs>image-size": "^2.0.3"
