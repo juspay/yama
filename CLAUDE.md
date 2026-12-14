@@ -71,7 +71,9 @@ action.yml      composite action consumers use
   EXACTLY (it ships many releases a week, and an `npx` install ignores our lockfile), and
   `pnpm-workspace.yaml` refuses versions under 3 days old except `@juspay/*`. Each
   `pnpm.overrides` entry exists to clear an audit advisory: re-check them with `pnpm audit`
-  when bumping NeuroLink, and drop any that no longer change the result.
+  when bumping NeuroLink, and drop any that no longer change the result. The one
+  exception is `@semantic-release/npm`: it lifts semantic-release's own copy to 13.x for
+  OIDC publishing, and CI fails if it is removed.
 - `src/` is product code and must not depend on anything in `.yama/`; `.yama/` is
   configuration only — no code. A behaviour change for every consumer goes in `src/` (or
   the `yama init` scaffold); a change to how THIS repository is reviewed goes in `.yama/`.
